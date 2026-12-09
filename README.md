@@ -483,7 +483,7 @@ incompatible replica rejects recovery; retain a compatible replica to drain or
 cancel old workflows. This does not support arbitrary continuation conversion.
 
 Validation uses `DEERFLOW_TEST_WORKFLOW_POSTGRES` with a dedicated PostgreSQL
-instance: `test_workflow_cluster.py` exercises independent services and process
+instance: `tests/test_workflow_cluster.py` exercises independent services and process
 kill, while `test_extension_execution_fence.py` checks a real PostgreSQL lock-wait
 race at host admission. Agent responses are synthetic; tests make no guarantee
 about undoing arbitrary business side effects.
@@ -494,8 +494,8 @@ Run the opt-in HTTP/fault suite from the repository root with the backend dev
 and PostgreSQL dependencies and this example's `quickjs` dependency installed:
 
 ```sh
-DEERFLOW_WORKFLOW_ACCEPTANCE=1 backend/.venv/bin/python -m pytest \
-  backend/tests/test_workflow_gateway_acceptance.py -v --tb=short
+DEERFLOW_WORKFLOW_ACCEPTANCE=1 uv run --project ../host/backend --no-sync \
+  python -m pytest tests/test_workflow_gateway_acceptance.py -v --tb=short
 ```
 
 Docker must be running (OrbStack works); set `DEERFLOW_TEST_DOCKER` when the CLI
@@ -505,7 +505,7 @@ normal login cookies/CSRF, actual host AgentRuns/RunManager/checkpoints and a
 round-robin proxy without affinity. Only the model answers and fault barriers
 are test fixtures. No paid model is called. Logs remain in pytest's temporary
 directory; teardown kills only the suite's processes and removes only its named
-containers/volumes. This is an opt-in deployment test, not part of offline CI.
+containers/volumes. The dedicated Gateway acceptance job runs this suite in extension CI. Local runs opt in with the environment variable above.
 
 Coverage includes concurrent duplicate launch/approval, peer controls, shared
 workflow/child limits, revoked sessions, changed configuration, SIGKILL around
