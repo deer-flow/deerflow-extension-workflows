@@ -1338,3 +1338,74 @@ async def test_expired_grant_never_restores_authority(plugin):
         assert (await replacement.get({"run_id": run_id}, context(runs)))["status"] == "recoverable"
     finally:
         await replacement.stop()
+
+
+@pytest.mark.asyncio
+async def test_real_gateway_lifecycle_bridge(plugin, gateway_runtime):
+    runs, *_ = gateway_runtime
+    result = await plugin[1]["launch"](
+        {
+            "request_id": "real",
+            "script": "const a=await agent({stepId:'a',agentRef:'lead_agent',task:'first'});return await agent({stepId:'b',agentRef:'lead_agent',task:a.output});",
+            "args": {},
+        },
+        context(runs),
+    )
+    await plugin[2].wait_idle(result["run_id"])
+    final = await plugin[1]["get"]({"run_id": result["run_id"]}, context(runs))
+    assert final["status"] == "completed", final
+    assert len(final["steps"]) == 2
+    for step in final["steps"]:
+        assert (await runs.get(thread_id=step["thread_id"], run_id=step["run_id"])).status == "success"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("injection,later_turn", [(False, False), (True, False), (True, True)])
+async def test_result_anchor_uses_visible_input_after_real_context_rewrite(plugin, injection, later_turn):
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.gateway.services import normalize_input
+    from deerflow.agents.middlewares.dynamic_context_middleware import DynamicContextMiddleware
+    from deerflow.runtime.serialization import serialize_channel_values_for_api
+
+    original = plugin[3].get_state
+
+    async def injected(**kwargs):
+        state = await original(**kwargs)
+        raw = state["values"]["messages"][0]
+        user = normalize_input({"messages": [raw]})["messages"][0]
+        assert isinstance(user, HumanMessage)
+        messages = DynamicContextMiddleware._make_reminder_and_user_messages(user, "Synthetic context", "Synthetic memory") if injection else [user]
+        messages.append(AIMessage(content='{"answer":42}'))
+        if later_turn:
+            messages.extend([HumanMessage(content="Later user input"), AIMessage(content="Wrong answer")])
+        state["values"] = serialize_channel_values_for_api({"messages": messages})
+        return state
+
+    plugin[3].get_state = injected
+    result = await launch(plugin, "return await agent({stepId:'a',agentRef:'lead_agent',task:'first'});")
+    final = await done(plugin, result["run_id"])
+    if later_turn:
+        assert final["status"] == "failed" and final["steps"][0]["status"] == "result_conflict"
+    else:
+        assert final["status"] == "completed", final
+        assert final["result"]["output"] == {"answer": 42}
+
+
+@pytest.mark.asyncio
+async def test_phase2_real_gateway_output_checkpoint(plugin, gateway_runtime):
+    from dataclasses import replace
+
+    runs, *_ = gateway_runtime
+    _, actions, service, _ = plugin
+    launched = await actions["launch"](
+        {"request_id": "real-approval", "script": "const a=await agent({stepId:'a',agentRef:'lead_agent',task:'first'});await humanCheckpoint({stepId:'confirm',sourceStepId:'a',artifactVersion:a.artifactVersion});return a.output;"},
+        context(runs),
+    )
+    run_id = launched["run_id"]
+    paused = await waiting(plugin, run_id)
+    retained = await actions["get_step"]({"run_id": run_id, "step_id": "a"}, context(runs))
+    assert retained["artifact_version"] == paused["checkpoints"][0]["artifact_version"]
+    await actions["decide"]({"run_id": run_id, "step_id": "confirm", "attempt": 1, "artifact_version": retained["artifact_version"], "decision": "approve"}, replace(context(runs), interaction="session"))
+    await service.wait_idle(run_id)
+    assert (await actions["get"]({"run_id": run_id}, context(runs)))["result"] == retained["output"]

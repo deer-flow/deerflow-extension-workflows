@@ -314,23 +314,25 @@ approval is interpreted as authenticated approval of an artifact version.
 
 ## Verify
 
-Backend CI installs QuickJS as a POSIX development dependency; the extension declares
-its own pinned runtime dependency. No provider keys are required for these checks.
+The integration suite runs with the DeerFlow host and uses a deterministic
+in-process Gateway. No provider keys are required.
+
+For local runs, check out DeerFlow in `../host`, matching the host ref in
+`.github/workflows/ci.yml`. Run these commands from the extension repository:
 
 ```sh
-cd backend
-uv run pytest tests/test_workflow_plugin.py -q
-make test
-make test-blocking-io
-make format
+uv sync --project ../host/backend --locked --group dev
+uv build --wheel --out-dir dist
+uv pip install --python ../host/backend/.venv/bin/python dist/*.whl
+uv run --project ../host/backend --no-sync python -m pytest -q tests
 ```
 
 Browser checks use a synthetic loopback fixture, not a deployed Gateway:
 
 ```sh
-node examples/deerflow-extension-workflows/verify_browser.mjs
+node verify_browser.mjs
 # If using an installed Chrome instead of downloaded Playwright Chromium:
-PLAYWRIGHT_CHANNEL=chrome node examples/deerflow-extension-workflows/verify_browser.mjs
+PLAYWRIGHT_CHANNEL=chrome node verify_browser.mjs
 ```
 
 Install frontend dependencies first, or set `PLAYWRIGHT_MODULE` to an absolute
