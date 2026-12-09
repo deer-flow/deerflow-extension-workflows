@@ -18,3 +18,7 @@ packages = ["deerflow_extension_workflows"]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4", "sqlalchemy>=2,<3"]
+
+[tool.pytest.ini_options]
+# Reusable CI checks out the pinned DeerFlow host next to the extension.
+pythonpath = ["../host/backend"]
