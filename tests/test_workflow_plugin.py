@@ -620,7 +620,20 @@ async def test_reconcile_real_gateway_capability_rechecks_revocation_before_comm
 
 
 @pytest.mark.asyncio
-async def test_sequential_parallel_branch_loop_structured_results(plugin):
+async def test_sequential_parallel_branch_loop_structured_results(plugin, monkeypatch):
+    # Synchronize the first two parallel children instead of relying on
+    # SQLite admission finishing within the fake child's 20 ms work interval.
+    runs = plugin[3]
+    original_answer = runs.answer
+    pair = asyncio.Barrier(2)
+
+    async def answer_together(run, input):
+        task = json.loads(input["messages"][0]["content"])
+        if isinstance(task, dict) and task.get("i") in (0, 1):
+            await asyncio.wait_for(pair.wait(), timeout=4)
+        await original_answer(run, input)
+
+    monkeypatch.setattr(runs, "answer", answer_together)
     result = await launch(
         plugin,
         """
